@@ -25,28 +25,47 @@ import type { FeedItem } from "./types";
 // via VITE_PROXY_URL to point at the standalone server/proxy.mjs deployment.
 const PROXY_BASE = import.meta.env.VITE_PROXY_URL ?? "/proxy";
 
+// Min meaningful words required outside <a> links (after HTML-decoding) for
+// an item to be worth keeping. Filters stub items like Lobsters' description,
+// which is just an <a>Comments</a> link and nothing else.
+const MIN_CONTENT_WORDS = 10;
+
+// Counts words outside <a> tags, after decoding entities. Parses `html` as
+// HTML (not XML) so bare entities and unescaped markup don't throw.
+function countWordsOutsideLinks(html: string): number {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("a").forEach((a) => a.remove());
+  const text = doc.body.textContent ?? "";
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  return words.length;
+}
+
 // RSS 2.0: <rss><channel><item>...
 export function parseRss(doc: Document, source: FeedSource): FeedItem[] {
   const items = Array.from(doc.querySelectorAll("item"));
-  return items.map((item) => {
+  const result: FeedItem[] = [];
+  for (const item of items) {
     const link = item.querySelector("link")?.textContent ?? "";
     // Full text: prefer content:encoded, fall back to description.
     // (getElementsByTagName handles the namespaced tag across browsers.)
     const encoded =
       item.getElementsByTagName("content:encoded")[0]?.textContent ?? "";
     const description = item.querySelector("description")?.textContent ?? "";
-    return {
+    const content = encoded || description;
+    if (countWordsOutsideLinks(content) < MIN_CONTENT_WORDS) continue;
+    result.push({
       id: link,
       title: item.querySelector("title")?.textContent ?? "(no title)",
       link,
-      content: encoded || description,
+      content,
       publishedAt: Date.parse(
         item.querySelector("pubDate")?.textContent ?? ""
       ) || 0,
       sourceId: source.id,
       sourceTitle: source.title,
-    };
-  });
+    });
+  }
+  return result;
 }
 
 // Elements matching `name` by local name, ignoring any namespace prefix.
@@ -80,6 +99,8 @@ export function parseAtom(doc: Document, source: FeedSource): FeedItem[] {
 
     const content = byLocalName(entry, "content")[0]?.textContent ?? "";
     const summary = byLocalName(entry, "summary")[0]?.textContent ?? "";
+    const body = content || summary;
+    if (countWordsOutsideLinks(body) < MIN_CONTENT_WORDS) continue;
 
     const published = byLocalName(entry, "published")[0]?.textContent ?? "";
     const updated = byLocalName(entry, "updated")[0]?.textContent ?? "";
@@ -88,7 +109,7 @@ export function parseAtom(doc: Document, source: FeedSource): FeedItem[] {
       id,
       title,
       link,
-      content: content || summary,
+      content: body,
       publishedAt: Date.parse(published || updated) || 0,
       sourceId: source.id,
       sourceTitle: source.title,

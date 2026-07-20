@@ -22,7 +22,7 @@ describe("parseAtom", () => {
           <id>urn:uuid:1</id>
           <link rel="alternate" href="https://example.com/hello-atom"/>
           <published>2026-06-16T09:00:00Z</published>
-          <content>Full content here</content>
+          <content>Full content here, with enough meaningful words to clear the minimum content filter easily.</content>
         </entry>
       </feed>
     `);
@@ -32,7 +32,8 @@ describe("parseAtom", () => {
       id: "urn:uuid:1",
       title: "Hello Atom",
       link: "https://example.com/hello-atom",
-      content: "Full content here",
+      content:
+        "Full content here, with enough meaningful words to clear the minimum content filter easily.",
       publishedAt: Date.parse("2026-06-16T09:00:00Z"),
       sourceId: "test-source",
       sourceTitle: "Test Source",
@@ -47,13 +48,15 @@ describe("parseAtom", () => {
           <id>urn:uuid:2</id>
           <link href="https://example.com/summary-only"/>
           <published>2026-06-16T08:00:00Z</published>
-          <summary>Just a summary</summary>
+          <summary>Just a summary, but one with plenty of real words so it clears the filter.</summary>
         </entry>
       </feed>
     `);
     const items = parseAtom(doc, source);
     expect(items).toHaveLength(1);
-    expect(items[0].content).toBe("Just a summary");
+    expect(items[0].content).toBe(
+      "Just a summary, but one with plenty of real words so it clears the filter."
+    );
   });
 
   it("picks the rel=alternate link among several", () => {
@@ -66,7 +69,7 @@ describe("parseAtom", () => {
           <link rel="edit" href="https://example.com/edit/multi-link"/>
           <link rel="alternate" href="https://example.com/multi-link"/>
           <published>2026-06-16T07:00:00Z</published>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
       </feed>
     `);
@@ -82,7 +85,7 @@ describe("parseAtom", () => {
           <id>urn:uuid:4</id>
           <link rel="alternate" href="https://example.com/updated-only"/>
           <updated>2026-06-15T22:10:00Z</updated>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
       </feed>
     `);
@@ -97,7 +100,7 @@ describe("parseAtom", () => {
           <title>No date</title>
           <id>urn:uuid:5</id>
           <link rel="alternate" href="https://example.com/no-date"/>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
       </feed>
     `);
@@ -118,7 +121,7 @@ describe("parseAtom", () => {
           <a:id>urn:uuid:6</a:id>
           <a:link rel="alternate" href="https://example.com/prefixed"/>
           <a:published>2026-06-16T06:00:00Z</a:published>
-          <a:content>Body</a:content>
+          <a:content>Body text with enough real words in it to clear the minimum content filter.</a:content>
         </a:entry>
       </a:feed>
     `);
@@ -137,14 +140,14 @@ describe("parseAtom", () => {
           <id>urn:uuid:7</id>
           <link rel="alternate" href="https://example.com/no-title"/>
           <published>2026-06-16T05:00:00Z</published>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
         <entry>
           <title>Has a title</title>
           <id>urn:uuid:8</id>
           <link rel="alternate" href="https://example.com/has-title"/>
           <published>2026-06-16T04:00:00Z</published>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
       </feed>
     `);
@@ -168,7 +171,7 @@ describe("parseRss (regression)", () => {
           <title>RSS Item</title>
           <link>https://example.com/rss-item</link>
           <description>A short description</description>
-          <content:encoded>&lt;p&gt;Full content&lt;/p&gt;</content:encoded>
+          <content:encoded>&lt;p&gt;Full content with enough real words in it to clear the minimum content filter.&lt;/p&gt;</content:encoded>
           <pubDate>Mon, 16 Jun 2026 09:00:00 GMT</pubDate>
         </item>
       </channel>
@@ -183,11 +186,58 @@ describe("parseRss (regression)", () => {
       id: "https://example.com/rss-item",
       title: "RSS Item",
       link: "https://example.com/rss-item",
-      content: "<p>Full content</p>",
+      content:
+        "<p>Full content with enough real words in it to clear the minimum content filter.</p>",
       publishedAt: Date.parse("Mon, 16 Jun 2026 09:00:00 GMT"),
       sourceId: "test-source",
       sourceTitle: "Test Source",
     });
+  });
+});
+
+describe("content-length filter", () => {
+  it("skips an RSS item whose description is just a comments link (Lobsters-style stub)", () => {
+    const doc = parse(`
+      <rss version="2.0">
+        <channel>
+          <item>
+            <title>I wrote an API client for my water-cooled bed</title>
+            <link>https://tinkering.xyz/bedctl/</link>
+            <description>&lt;p&gt;&lt;a href="https://lobste.rs/s/op1k28"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+          </item>
+        </channel>
+      </rss>
+    `);
+    expect(parseRss(doc, source)).toEqual([]);
+  });
+
+  it("keeps an RSS item with 10+ meaningful words outside its links", () => {
+    const doc = parse(`
+      <rss version="2.0">
+        <channel>
+          <item>
+            <title>Real article</title>
+            <link>https://example.com/real-article</link>
+            <description>&lt;p&gt;This article has plenty of real words describing its actual content, well past the threshold. &lt;a href="https://example.com/comments"&gt;Comments&lt;/a&gt;&lt;/p&gt;</description>
+          </item>
+        </channel>
+      </rss>
+    `);
+    expect(parseRss(doc, source)).toHaveLength(1);
+  });
+
+  it("skips an Atom entry whose content is just a link", () => {
+    const doc = parse(`
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <title>Stub entry</title>
+          <id>urn:uuid:10</id>
+          <link rel="alternate" href="https://example.com/stub"/>
+          <content>&lt;a href="https://example.com/stub"&gt;Read more&lt;/a&gt;</content>
+        </entry>
+      </feed>
+    `);
+    expect(parseAtom(doc, source)).toEqual([]);
   });
 });
 
@@ -211,7 +261,7 @@ describe("format dispatch", () => {
           <title>Atom only</title>
           <id>urn:uuid:9</id>
           <link rel="alternate" href="https://example.com/atom-only"/>
-          <content>Body</content>
+          <content>Body text with enough real words in it to clear the minimum content filter.</content>
         </entry>
       </feed>
     `);
