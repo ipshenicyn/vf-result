@@ -24,6 +24,7 @@ import {
   type SignalKind,
 } from "./lib/interestsStore";
 import { extractKeywords } from "./lib/text";
+import { renderFullTextHtml } from "./lib/content";
 import { mockSummarizer, isWebGPUAvailable, getMemoryInfo, type Summarizer } from "./lib/summarizer";
 import type { FeedItem } from "./lib/types";
 
@@ -298,6 +299,7 @@ function Card({
 }) {
   const item = ranked.item;
   const fullText = useMemo(() => toPlainText(item.content), [item.content]);
+  const formattedFullText = useMemo(() => renderFullTextHtml(item.content), [item.content]);
   // null = still summarizing; "" = summarizer produced nothing (block hidden).
   const [summary, setSummary] = useState<string | null>(null);
 
@@ -358,7 +360,7 @@ function Card({
         {fullText ? (
           <details className="card__full" onToggle={handleToggle}>
             <summary>Full text</summary>
-            <p>{fullText}</p>
+            <div className="card__full-content">{formattedFullText}</div>
           </details>
         ) : (
           <span className="card__full card__full--empty">No full text in this feed</span>

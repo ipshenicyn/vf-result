@@ -362,10 +362,32 @@ a.card__title:hover {
   background: var(--surface-alt);
 }
 
-.card__full p {
+.card__full-content p {
   margin: 10px 0 0;
   line-height: 1.6;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.card__full-content h1,
+.card__full-content h2,
+.card__full-content h3,
+.card__full-content h4,
+.card__full-content h5,
+.card__full-content h6 {
+  margin: 10px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.card__full-content strong {
+  font-weight: 600;
+}
+
+.card__full-content em {
+  font-style: italic;
 }
 
 .card__not-interested {
