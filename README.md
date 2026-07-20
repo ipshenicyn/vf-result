@@ -45,6 +45,30 @@ A small set of **unit tests** (Vitest) covering the pure helpers — the mock
 summarizer and the `personalize` stub. They're a smoke check, not full coverage;
 extend them as you build. CI runs build + tests on every push.
 
+## Proxy for CORS-less sources
+
+Some interesting RSS/Atom sources (Hacker News, Lobsters, The Verge) don't
+send CORS headers, so a direct browser `fetch` fails. A minimal proxy backend
+fetches them server-side and re-serves them with `Access-Control-Allow-Origin: *`.
+It's protected from SSRF by a hostname allowlist — anonymous otherwise, no
+auth, no caching, no rate limiting (see `server/proxy-handler.mjs`).
+
+- **Dev**: nothing to do — `npm run dev` wires a Vite middleware at same-origin
+  `/proxy`, so it just works (see `feed-proxy` plugin in `vite.config.ts`).
+- **Standalone**: `npm run proxy` starts a `node:http` server on
+  `http://localhost:8787` (override the port with `PORT=...`). Needed for
+  production, since GitHub Pages only serves static files — point the built
+  frontend at your deployed proxy via `VITE_PROXY_URL` at build time.
+  `VITE_PROXY_URL` replaces the *entire* proxy base, path included, so the
+  value must end in `/proxy` (e.g. `https://proxy.example.com/proxy`, not
+  just `https://proxy.example.com`).
+- **`vite preview`**: also served by the same middleware
+  (`configurePreviewServer`).
+
+To add a new proxied source: add it to `FEEDS` in `src/lib/feeds.ts` with
+`viaProxy: true`, and add its hostname to `ALLOWED_HOSTS` in
+`server/proxy-handler.mjs` — the two lists are kept in sync by hand.
+
 ## Files
 
 | File | What it is |
@@ -56,5 +80,7 @@ extend them as you build. CI runs build + tests on every push.
 | [`src/lib/types.ts`](src/lib/types.ts) | Normalized `FeedItem` (title, full `content`, …). |
 | [`src/App.tsx`](src/App.tsx) | UI: cards (title + full text + summary) + an interests placeholder. |
 | [`public/mock-feed.xml`](public/mock-feed.xml) | Local feed with full article text (`content:encoded`); works offline. |
+| [`server/proxy-handler.mjs`](server/proxy-handler.mjs) | Pure CORS proxy logic (URL allowlist, fetch, response shaping). |
+| [`server/proxy.mjs`](server/proxy.mjs) | Standalone `node:http` server around the handler above (`npm run proxy`). |
 
 Change anything — it's a starting point, not a reference.

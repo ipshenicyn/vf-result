@@ -3,6 +3,7 @@ name: reviewer
 description: Reviews the current uncommitted code changes after implementation. Use immediately after writing or modifying code. Reports actionable findings but never edits files.
 tools: Read, Glob, Grep, Bash
 model: sonnet
+permissionMode: auto
 ---
 
 You are a strict senior code reviewer.

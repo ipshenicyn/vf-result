@@ -10,15 +10,20 @@
 //        - Relative hrefs / xml:base are not resolved.
 //        - RDF/RSS 1.0 feeds are out of scope and parse as empty.
 //
-// The default sources (see feeds.ts) all load with a plain fetch — local mock
-// is served by the dev server, the network ones send CORS headers. If you add
-// a source that doesn't (HN, Lobsters, …), a direct fetch will fail and you'll
-// need a CORS proxy — that's your call (and a known tech-debt tradeoff).
+// Most sources (see feeds.ts) load with a plain fetch — local mocks are
+// served by the dev server, the network ones send CORS headers. Sources
+// without CORS headers (HN, Lobsters, The Verge) are marked `viaProxy` and
+// routed through server/proxy-handler.mjs instead (see PROXY_BASE below).
 //
 // Change it freely. This is a starting point, not a reference.
 
 import { FEEDS, type FeedSource } from "./feeds";
 import type { FeedItem } from "./types";
+
+// Base URL for the CORS proxy (see server/proxy-handler.mjs). Defaults to the
+// same-origin dev/preview middleware (vite.config.ts); override at build time
+// via VITE_PROXY_URL to point at the standalone server/proxy.mjs deployment.
+const PROXY_BASE = import.meta.env.VITE_PROXY_URL ?? "/proxy";
 
 // RSS 2.0: <rss><channel><item>...
 export function parseRss(doc: Document, source: FeedSource): FeedItem[] {
@@ -93,7 +98,10 @@ export function parseAtom(doc: Document, source: FeedSource): FeedItem[] {
 }
 
 async function fetchFeed(source: FeedSource): Promise<FeedItem[]> {
-  const res = await fetch(source.url);
+  const url = source.viaProxy
+    ? `${PROXY_BASE}?url=${encodeURIComponent(source.url)}`
+    : source.url;
+  const res = await fetch(url);
   const text = await res.text();
   const doc = new DOMParser().parseFromString(text, "text/xml");
 

@@ -3,6 +3,7 @@ name: developer
 description: Implements well-scoped product tasks, bug fixes, and refactorings. Use for code changes that require editing files and verifying the result with relevant tests.
 tools: Read, Edit, Write, Glob, Grep, Bash
 model: sonnet
+permissionMode: auto
 ---
 
 You are a senior software engineer working in this repository.

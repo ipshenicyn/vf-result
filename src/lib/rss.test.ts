@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { describe, it, expect } from "vitest";
-import { parseRss, parseAtom } from "./rss";
-import type { FeedSource } from "./feeds";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { parseRss, parseAtom, fetchAllFeeds } from "./rss";
+import { FEEDS, type FeedSource } from "./feeds";
 
 const source: FeedSource = {
   id: "test-source",
@@ -217,5 +217,28 @@ describe("format dispatch", () => {
     `);
     expect(doc.documentElement.localName).toBe("feed");
     expect(parseRss(doc, source)).toEqual([]);
+  });
+});
+
+describe("fetchAllFeeds (viaProxy URL construction)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("routes viaProxy sources through /proxy?url=<encoded source url>, others directly", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      text: async () => `<rss version="2.0"><channel></channel></rss>`,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchAllFeeds();
+
+    const calledUrls = fetchMock.mock.calls.map((call) => call[0]);
+    for (const feedSource of FEEDS) {
+      const expected = feedSource.viaProxy
+        ? `/proxy?url=${encodeURIComponent(feedSource.url)}`
+        : feedSource.url;
+      expect(calledUrls).toContain(expected);
+    }
   });
 });

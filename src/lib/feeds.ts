@@ -13,6 +13,11 @@ export interface FeedSource {
   id: string;
   title: string;
   url: string;
+  // Set for sources that don't send CORS headers (see rss.ts): fetched
+  // through server/proxy-handler.mjs instead of a direct browser fetch.
+  // Its host MUST be in ALLOWED_HOSTS in server/proxy-handler.mjs — that
+  // allowlist is maintained by hand, keep the two in sync manually.
+  viaProxy?: true;
 }
 
 export const FEEDS: FeedSource[] = [
@@ -40,9 +45,24 @@ export const FEEDS: FeedSource[] = [
     title: "DEV Community",
     url: "https://dev.to/feed",
   },
-  // More sources you can add — but these do NOT serve CORS headers, so a direct
-  // browser fetch fails and you'd need a CORS proxy (your call):
-  //   https://news.ycombinator.com/rss        (Hacker News)
-  //   https://lobste.rs/rss                    (Lobsters)
-  //   https://www.theverge.com/rss/index.xml   (Atom, not RSS 2.0)
+  // These don't serve CORS headers, so a direct browser fetch fails — routed
+  // through the proxy instead (see server/proxy-handler.mjs and rss.ts).
+  {
+    id: "hn",
+    title: "Hacker News",
+    url: "https://news.ycombinator.com/rss",
+    viaProxy: true,
+  },
+  {
+    id: "lobsters",
+    title: "Lobsters",
+    url: "https://lobste.rs/rss",
+    viaProxy: true,
+  },
+  {
+    id: "theverge",
+    title: "The Verge",
+    url: "https://www.theverge.com/rss/index.xml", // Atom, not RSS 2.0
+    viaProxy: true,
+  },
 ];
