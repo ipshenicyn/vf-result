@@ -1,8 +1,9 @@
 // Public RSS/Atom sources for the feed.
 //
 // NOTE (this is part of the task, not a bug): the sources are intentionally
-// heterogeneous — feeds come in different formats (RSS 2.0 and Atom), and the
-// parser in rss.ts is naive and only understands RSS 2.0 <item>.
+// heterogeneous — feeds come in different formats (RSS 2.0 and Atom). The
+// parser in rss.ts handles both, but is still naive in other ways (see its
+// header comment).
 //
 // The default sources all load with a plain browser fetch (local mock is
 // served by the dev server; the network ones send CORS headers). Add more if
@@ -20,7 +21,14 @@ export const FEEDS: FeedSource[] = [
     // so the feed is alive out of the box on any machine.
     id: "local",
     title: "Local mock feed",
-    url: "/mock-feed.xml",
+    url: "/vibe-feed/mock-feed.xml",
+  },
+  {
+    // Local Atom mock, same rationale as above — also exercises the Atom
+    // branch of the parser (see rss.ts) without depending on the network.
+    id: "local-atom",
+    title: "Local mock feed (Atom)",
+    url: "/vibe-feed/mock-atom.xml",
   },
   {
     id: "github",

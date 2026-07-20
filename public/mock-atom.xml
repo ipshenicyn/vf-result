@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Vibe Feed — Local Atom Mock</title>
+  <id>urn:uuid:vibe-feed-local-atom-mock</id>
+  <link rel="self" href="http://localhost:5173/mock-atom.xml"/>
+  <link rel="alternate" href="http://localhost:5173/"/>
+  <updated>2026-06-16T09:30:00Z</updated>
+
+  <entry>
+    <title>Atom is still around, and it's better than you remember</title>
+    <id>https://example.com/atom-is-still-around</id>
+    <link rel="self" href="https://example.com/feed/atom-is-still-around"/>
+    <link rel="alternate" href="https://example.com/atom-is-still-around"/>
+    <published>2026-06-16T09:15:00Z</published>
+    <updated>2026-06-16T09:20:00Z</updated>
+    <content type="html">&lt;p&gt;Atom was designed as a cleaner, better-specified alternative to RSS 2.0 — explicit dates, explicit IDs, explicit link relations. Most feed readers quietly support both, but a naive RSS-only parser will silently drop every Atom source it's given.&lt;/p&gt;</content>
+  </entry>
+
+  <entry>
+    <title>When a feed only has a summary, use it</title>
+    <id>https://example.com/summary-only-entry</id>
+    <link href="https://example.com/summary-only-entry"/>
+    <published>2026-06-16T08:00:00Z</published>
+    <summary>Some Atom entries omit &lt;content&gt; entirely and only carry a &lt;summary&gt; — a short excerpt rather than the full text. A parser that only reads &lt;content&gt; would show nothing for these.</summary>
+  </entry>
+
+  <entry>
+    <title>No published date, only updated</title>
+    <id>https://example.com/updated-only-entry</id>
+    <link rel="alternate" href="https://example.com/updated-only-entry"/>
+    <updated>2026-06-15T22:10:00Z</updated>
+    <content type="html">&lt;p&gt;This entry has no &lt;published&gt; element at all — only &lt;updated&gt;. A spec-compliant Atom parser falls back to &lt;updated&gt; for a display date rather than showing nothing.&lt;/p&gt;</content>
+  </entry>
+
+  <entry>
+    <title>Multiple link relations in one entry</title>
+    <id>https://example.com/multiple-links-entry</id>
+    <link rel="self" href="https://example.com/feed/multiple-links-entry"/>
+    <link rel="edit" href="https://example.com/edit/multiple-links-entry"/>
+    <link rel="alternate" href="https://example.com/multiple-links-entry"/>
+    <published>2026-06-15T18:45:00Z</published>
+    <content type="html">&lt;p&gt;Atom entries can carry several &lt;link&gt; elements with different &lt;code&gt;rel&lt;/code&gt; values — self, edit, alternate, and more. The one a reader should show to a human is &lt;code&gt;rel="alternate"&lt;/code&gt;; picking the first link blindly can point at the feed's own edit endpoint instead of the article.&lt;/p&gt;</content>
+  </entry>
+
+  <entry>
+    <title>Oldest entry in this mock, for sort-order testing</title>
+    <id>https://example.com/oldest-entry</id>
+    <link rel="alternate" href="https://example.com/oldest-entry"/>
+    <published>2026-06-14T07:00:00Z</published>
+    <updated>2026-06-14T07:00:00Z</updated>
+    <content type="html">&lt;p&gt;This entry has the earliest date of the bunch, so a chronological feed should always place it last among the Atom items — useful for eyeballing that sorting works once RSS and Atom items are merged.&lt;/p&gt;</content>
+  </entry>
+
+</feed>

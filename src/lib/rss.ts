@@ -4,8 +4,11 @@
 //   1. Error handling. fetchAllFeeds below uses Promise.all — one failing feed
 //      takes the whole load down (a flaky network source is enough). Consider
 //      isolating failures per source.
-//   2. Formats. The parser below only understands RSS 2.0 (<item>). Atom feeds
-//      (<entry>) parse as empty.
+//   2. Formats. RSS 2.0 (<item>) and Atom (<entry>) are both handled, but:
+//        - <content type="xhtml"> loses its nested markup — we only read
+//          textContent, not the serialized XHTML.
+//        - Relative hrefs / xml:base are not resolved.
+//        - RDF/RSS 1.0 feeds are out of scope and parse as empty.
 //
 // The default sources (see feeds.ts) all load with a plain fetch — local mock
 // is served by the dev server, the network ones send CORS headers. If you add
@@ -17,12 +20,8 @@
 import { FEEDS, type FeedSource } from "./feeds";
 import type { FeedItem } from "./types";
 
-async function fetchFeed(source: FeedSource): Promise<FeedItem[]> {
-  const res = await fetch(source.url);
-  const text = await res.text();
-  const doc = new DOMParser().parseFromString(text, "text/xml");
-
-  // Naive: RSS 2.0 <item> only. Atom <entry> is not handled here.
+// RSS 2.0: <rss><channel><item>...
+export function parseRss(doc: Document, source: FeedSource): FeedItem[] {
   const items = Array.from(doc.querySelectorAll("item"));
   return items.map((item) => {
     const link = item.querySelector("link")?.textContent ?? "";
@@ -43,6 +42,66 @@ async function fetchFeed(source: FeedSource): Promise<FeedItem[]> {
       sourceTitle: source.title,
     };
   });
+}
+
+// Elements matching `name` by local name, ignoring any namespace prefix.
+// Uses getElementsByTagName("*") + a filter — not querySelectorAll: CSS
+// tag-name selectors are unreliable against XML documents with a (possibly
+// prefixed) namespace, and a plain getElementsByTagName(name) would miss
+// elements written with an explicit prefix (e.g. <a:entry> under <a:feed
+// xmlns:a="...">).
+function byLocalName(root: Element | Document, name: string): Element[] {
+  return Array.from(root.getElementsByTagName("*")).filter(
+    (el) => el.localName === name
+  );
+}
+
+// Atom: <feed><entry>... (namespace http://www.w3.org/2005/Atom).
+export function parseAtom(doc: Document, source: FeedSource): FeedItem[] {
+  const entries = byLocalName(doc, "entry");
+  const items: FeedItem[] = [];
+  for (const entry of entries) {
+    const title = byLocalName(entry, "title")[0]?.textContent ?? "";
+    if (!title) continue; // no title → skip (nothing sane to show)
+
+    const links = byLocalName(entry, "link");
+    const linkEl =
+      links.find((l) => l.getAttribute("rel") === "alternate") ??
+      links.find((l) => !l.getAttribute("rel")) ??
+      links[0];
+    const link = linkEl?.getAttribute("href") ?? "";
+
+    const id = byLocalName(entry, "id")[0]?.textContent ?? link;
+
+    const content = byLocalName(entry, "content")[0]?.textContent ?? "";
+    const summary = byLocalName(entry, "summary")[0]?.textContent ?? "";
+
+    const published = byLocalName(entry, "published")[0]?.textContent ?? "";
+    const updated = byLocalName(entry, "updated")[0]?.textContent ?? "";
+
+    items.push({
+      id,
+      title,
+      link,
+      content: content || summary,
+      publishedAt: Date.parse(published || updated) || 0,
+      sourceId: source.id,
+      sourceTitle: source.title,
+    });
+  }
+  return items;
+}
+
+async function fetchFeed(source: FeedSource): Promise<FeedItem[]> {
+  const res = await fetch(source.url);
+  const text = await res.text();
+  const doc = new DOMParser().parseFromString(text, "text/xml");
+
+  // Dispatch by root element. Use localName (not tagName): an Atom root can
+  // carry a namespace prefix (e.g. <a:feed xmlns:a="...">).
+  return doc.documentElement.localName === "feed"
+    ? parseAtom(doc, source)
+    : parseRss(doc, source);
 }
 
 // Loads all feeds. NAIVE: Promise.all — any failing feed takes everything down.

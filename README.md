@@ -50,7 +50,7 @@ extend them as you build. CI runs build + tests on every push.
 | File | What it is |
 |------|------------|
 | [`src/lib/feeds.ts`](src/lib/feeds.ts) | RSS sources. Heterogeneous on purpose (formats, CORS). |
-| [`src/lib/rss.ts`](src/lib/rss.ts) | Fetch + parse RSS in the browser. Naive — `Promise.all`, RSS-2.0-only parser. |
+| [`src/lib/rss.ts`](src/lib/rss.ts) | Fetch + parse RSS/Atom in the browser. Naive — `Promise.all`, RSS 2.0 + Atom parser. |
 | [`src/lib/personalize.ts`](src/lib/personalize.ts) | Interest model + ranking. Currently a stub that returns the feed unchanged. |
 | [`src/lib/summarizer.ts`](src/lib/summarizer.ts) | LLM layer behind a narrow `summarize()` interface. Mock default; WebLLM optional. |
 | [`src/lib/types.ts`](src/lib/types.ts) | Normalized `FeedItem` (title, full `content`, …). |

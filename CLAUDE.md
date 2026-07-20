@@ -16,7 +16,7 @@ ranking/dedup is a stub, and the LLM layer uses a mock summarizer by default.
 ## Layout
 
 - `src/lib/feeds.ts` — RSS sources (heterogeneous on purpose: formats, CORS).
-- `src/lib/rss.ts` — fetch + parse RSS in the browser. Naive (`Promise.all`, RSS-2.0-only).
+- `src/lib/rss.ts` — fetch + parse RSS/Atom in the browser. Naive (`Promise.all`, RSS 2.0 + Atom).
 - `src/lib/personalize.ts` — interest model + ranking. Currently a stub returning the feed unchanged.
 - `src/lib/summarizer.ts` — LLM layer behind a narrow `summarize()` interface. Mock default; WebLLM optional.
 - `src/lib/types.ts` — normalized `FeedItem` (title, full `content`, …).
