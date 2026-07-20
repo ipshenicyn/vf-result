@@ -1,19 +1,52 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchAllFeeds } from "./lib/rss";
-import { personalize, EMPTY_INTERESTS, type UserInterests } from "./lib/personalize";
+import { personalize, type UserInterests } from "./lib/personalize";
+import {
+  loadInterests,
+  saveInterests,
+  addTopic,
+  removeTopic,
+  applySignal,
+  loadSignals,
+  saveSignals,
+  hasSignal,
+  markSignal,
+  MAX_TOPICS,
+  OPEN_FULLTEXT_DELTA,
+  NOT_INTERESTED_DELTA,
+  type ProcessedSignals,
+  type SignalKind,
+} from "./lib/interestsStore";
+import { extractKeywords } from "./lib/text";
 import { mockSummarizer, isWebGPUAvailable, getMemoryInfo, type Summarizer } from "./lib/summarizer";
 import type { FeedItem } from "./lib/types";
 
-// Minimal UI. Each card shows title + full text + an LLM summary (mockSummarizer
-// by default). The interests panel below is a placeholder — personalize()
-// currently ignores it and the feed is shown unchanged.
+// Two update modes (spec §10): explicit topic add/remove recompute the feed
+// order immediately; implicit signals (Full text open, Not interested) update
+// and persist the profile but must NOT reorder cards mid-session. This is
+// implemented with a "snapshot" of interests that `personalize()` ranks
+// against, updated only on explicit events (+ initial load, + fresh feed
+// fetch); implicit signals write to the live `profile` state and save it,
+// without touching the snapshot.
 
 // Strip HTML to plain text for display/summarization.
 function toPlainText(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
-function Card({ item, summarizer }: { item: FeedItem; summarizer: Summarizer }) {
+function Card({
+  item,
+  summarizer,
+  notInterestedMarked,
+  onOpenFullText,
+  onNotInterested,
+}: {
+  item: FeedItem;
+  summarizer: Summarizer;
+  notInterestedMarked: boolean;
+  onOpenFullText: (item: FeedItem) => void;
+  onNotInterested: (item: FeedItem) => void;
+}) {
   const fullText = useMemo(() => toPlainText(item.content), [item.content]);
   const [summary, setSummary] = useState<string>("…");
 
@@ -27,8 +60,12 @@ function Card({ item, summarizer }: { item: FeedItem; summarizer: Summarizer }) 
     };
   }, [fullText, summarizer]);
 
+  function handleToggle(e: React.SyntheticEvent<HTMLDetailsElement>) {
+    if (e.currentTarget.open) onOpenFullText(item);
+  }
+
   return (
-    <li className="card">
+    <li className={notInterestedMarked ? "card card--muted" : "card"}>
       <a className="card__title" href={item.link} target="_blank" rel="noreferrer">
         {item.title}
       </a>
@@ -39,10 +76,23 @@ function Card({ item, summarizer }: { item: FeedItem; summarizer: Summarizer }) 
         {summary}
       </div>
 
-      <details className="card__full">
-        <summary>Full text</summary>
-        <p>{fullText}</p>
-      </details>
+      {/* The "Not interested" button is a sibling of <details>, not nested
+          inside <summary>, so clicking it can never trigger the details
+          toggle. */}
+      <div className="card__full-row">
+        <details className="card__full" onToggle={handleToggle}>
+          <summary>Full text</summary>
+          <p>{fullText}</p>
+        </details>
+        <button
+          type="button"
+          className="card__not-interested"
+          disabled={notInterestedMarked}
+          onClick={() => onNotInterested(item)}
+        >
+          {notInterestedMarked ? "Not interested ✓" : "Not interested"}
+        </button>
+      </div>
     </li>
   );
 }
@@ -52,19 +102,83 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Interest model lives in memory here. Persistence (localStorage / IndexedDB /
-  // DuckDB-WASM / …) is your call; nothing forces a choice.
-  const [interests] = useState<UserInterests>(EMPTY_INTERESTS);
+  // Live profile: reflects every change (explicit + implicit), always saved
+  // to localStorage right away. Loaded once on startup.
+  const [profile, setProfile] = useState<UserInterests>(() => loadInterests());
+  // Ranking snapshot: only what personalize() actually sees. Updated on
+  // explicit topic add/remove, on initial load, and when a fresh feed fetch
+  // completes — never by implicit signals.
+  const [snapshot, setSnapshot] = useState<UserInterests>(() => loadInterests());
+
+  // Session-scoped registry of already-processed implicit signals, so
+  // reopening an already-open article (or reloading the page in the same
+  // tab) never double-applies a delta. Loaded once on startup.
+  const [signals, setSignals] = useState<ProcessedSignals>(() => loadSignals());
+
+  const [topicInput, setTopicInput] = useState("");
+
+  // Keeps the latest live profile available to the (once-only) fetch effect
+  // without making it re-run on every profile change.
+  const profileRef = useRef(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     fetchAllFeeds()
-      .then(setItems)
+      .then((fetched) => {
+        setItems(fetched);
+        // A fresh feed fetch is an explicit recompute point too (§10): pick
+        // up whatever implicit weights have accumulated so far.
+        setSnapshot(profileRef.current);
+      })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
   }, []);
 
-  // personalize() is a stub — returns items unchanged for now.
-  const feed = useMemo(() => personalize(items, interests), [items, interests]);
+  const feed = useMemo(() => personalize(items, snapshot), [items, snapshot]);
+
+  const atTopicLimit = profile.topics.length >= MAX_TOPICS;
+
+  function handleAddTopic() {
+    const next = addTopic(profile, topicInput);
+    if (next === null) return; // rejected: unobtrusive no-op, input kept as-is
+    saveInterests(next);
+    setProfile(next);
+    setSnapshot(next); // explicit event: recompute immediately
+    setTopicInput("");
+  }
+
+  function handleRemoveTopic(topic: string) {
+    const next = removeTopic(profile, topic);
+    saveInterests(next);
+    setProfile(next);
+    setSnapshot(next); // explicit event: recompute immediately
+  }
+
+  // Shared implicit-signal handler for both card actions. Idempotent per
+  // item.id + kind for the tab session; updates + saves the live profile
+  // only (never the ranking snapshot).
+  function applyImplicitSignal(item: FeedItem, kind: SignalKind, delta: number) {
+    if (hasSignal(signals, kind, item.id)) return;
+
+    const keywords = extractKeywords(item, items);
+    const updatedProfile = applySignal(profile, keywords, delta);
+    saveInterests(updatedProfile);
+    setProfile(updatedProfile);
+
+    const updatedSignals = markSignal(signals, kind, item.id);
+    saveSignals(updatedSignals);
+    setSignals(updatedSignals);
+  }
+
+  function handleOpenFullText(item: FeedItem) {
+    applyImplicitSignal(item, "positive", OPEN_FULLTEXT_DELTA);
+  }
+
+  function handleNotInterested(item: FeedItem) {
+    applyImplicitSignal(item, "negative", NOT_INTERESTED_DELTA);
+  }
 
   return (
     <main className="app">
@@ -82,13 +196,48 @@ export function App() {
         </span>
       </header>
 
-      {/* Interests panel — placeholder. This is where the user says what they
-          want to see. Design it: free text? tags? likes? */}
       <section className="interests">
-        <span className="interests__label">My interests:</span>
-        <span className="interests__value">
-          {interests.topics.length ? interests.topics.join(", ") : "(none yet — cold start)"}
-        </span>
+        <label htmlFor="interest-input" className="interests__label">
+          My interests
+        </label>
+
+        <div className="interests__input-row">
+          <input
+            id="interest-input"
+            type="text"
+            className="interests__input"
+            placeholder={atTopicLimit ? "Limit of 20 interests reached" : "Add an interest and press Enter…"}
+            value={topicInput}
+            disabled={atTopicLimit}
+            onChange={(e) => setTopicInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddTopic();
+              }
+            }}
+          />
+        </div>
+
+        {profile.topics.length ? (
+          <ul className="interests__tags">
+            {profile.topics.map((topic) => (
+              <li key={topic} className="interests__tag">
+                <span>{topic}</span>
+                <button
+                  type="button"
+                  className="interests__tag-remove"
+                  aria-label={`Remove interest: ${topic}`}
+                  onClick={() => handleRemoveTopic(topic)}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <span className="interests__value">(none yet — cold start)</span>
+        )}
       </section>
 
       {loading && <p className="app__state">Loading feeds…</p>}
@@ -96,7 +245,14 @@ export function App() {
 
       <ul className="feed">
         {feed.map((item) => (
-          <Card key={item.id} item={item} summarizer={mockSummarizer} />
+          <Card
+            key={item.id}
+            item={item}
+            summarizer={mockSummarizer}
+            notInterestedMarked={hasSignal(signals, "negative", item.id)}
+            onOpenFullText={handleOpenFullText}
+            onNotInterested={handleNotInterested}
+          />
         ))}
       </ul>
     </main>

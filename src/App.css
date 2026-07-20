@@ -45,12 +45,79 @@ body {
 }
 
 .interests__label {
+  display: block;
   font-weight: 600;
-  margin-right: 6px;
+  margin-bottom: 6px;
 }
 
 .interests__value {
   color: #555;
+}
+
+.interests__input-row {
+  margin-bottom: 8px;
+}
+
+.interests__input {
+  width: 100%;
+  font: inherit;
+  font-size: 14px;
+  padding: 6px 10px;
+  border: 1px solid #c7cff6;
+  border-radius: 6px;
+  background: #fff;
+  color: #1a1a1a;
+}
+
+.interests__input:disabled {
+  background: #f0f1f5;
+  color: #888;
+  cursor: not-allowed;
+}
+
+.interests__input:focus {
+  outline: 2px solid #6b7ef7;
+  outline-offset: 1px;
+}
+
+.interests__tags {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+}
+
+.interests__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #dde4fd;
+  color: #2b3a8f;
+  border-radius: 999px;
+  padding: 4px 6px 4px 10px;
+  font-size: 13px;
+}
+
+.interests__tag-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #2b3a8f;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.interests__tag-remove:hover,
+.interests__tag-remove:focus-visible {
+  background: #c3cdf9;
 }
 
 .app__state {
@@ -75,6 +142,10 @@ body {
   border: 1px solid #e5e5e8;
   border-radius: 8px;
   padding: 12px 14px;
+}
+
+.card--muted {
+  opacity: 0.55;
 }
 
 .card__title {
@@ -112,8 +183,17 @@ body {
   margin-right: 8px;
 }
 
-.card__full {
+.card__full-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
   margin-top: 8px;
+}
+
+.card__full {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   color: #444;
 }
@@ -127,4 +207,28 @@ body {
 .card__full p {
   margin: 8px 0 0;
   line-height: 1.5;
+}
+
+.card__not-interested {
+  flex: 0 0 auto;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid #ddd;
+  border-radius: 999px;
+  background: #f7f7f8;
+  color: #555;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.card__not-interested:hover:not(:disabled) {
+  background: #eee;
+  color: #1a1a1a;
+}
+
+.card__not-interested:disabled {
+  color: #999;
+  border-color: #e5e5e5;
+  cursor: default;
 }
