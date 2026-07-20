@@ -1,6 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { fetchAllFeeds } from "./lib/rss";
-import { personalize, type UserInterests } from "./lib/personalize";
+import {
+  rankFeed,
+  isEmptyProfile,
+  RECENCY_MAX_BONUS,
+  type UserInterests,
+  type RankedItem,
+} from "./lib/personalize";
 import {
   loadInterests,
   saveInterests,
@@ -20,6 +26,23 @@ import {
 import { extractKeywords } from "./lib/text";
 import { mockSummarizer, isWebGPUAvailable, getMemoryInfo, type Summarizer } from "./lib/summarizer";
 import type { FeedItem } from "./lib/types";
+
+// Formats a signed contribution/score with at most one decimal, "+"/"−"
+// prefixes and no "-0.0" (spec §6.2).
+function formatSigned(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  if (rounded === 0) return "0";
+  return rounded > 0 ? `+${rounded.toFixed(1)}` : `−${Math.abs(rounded).toFixed(1)}`;
+}
+
+function formatAge(ageDays: number): string {
+  if (ageDays < 1) {
+    const hours = Math.max(1, Math.round(ageDays * 24));
+    return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  }
+  const rounded = Math.round(ageDays * 10) / 10;
+  return `${rounded} ${rounded === 1 ? "day" : "days"}`;
+}
 
 // Two update modes (spec §10): explicit topic add/remove recompute the feed
 // order immediately; implicit signals (Full text open, Not interested) update
@@ -45,19 +68,235 @@ function formatDate(publishedAt: number): string {
   });
 }
 
+// Score badge + explanation popover. Score and breakdown are computed once
+// per ranking pass (`rankFeed`, in `App`); this component only formats and
+// displays them, plus lazily extracts the item's keywords on first open.
+function ScoreIndicator({
+  ranked,
+  items,
+  profileEmpty,
+  profileDiffers,
+}: {
+  ranked: RankedItem;
+  items: FeedItem[];
+  profileEmpty: boolean;
+  profileDiffers: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const popoverId = useId();
+
+  const keywords = useMemo(
+    () => (open ? extractKeywords(ranked.item, items) : undefined),
+    [open, ranked.item, items]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+  function cancelClose() {
+    window.clearTimeout(closeTimer.current);
+  }
+  function scheduleClose() {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setOpen(false), 150);
+  }
+
+  const scoreLabel = formatSigned(ranked.score);
+  const ariaLabel = profileEmpty
+    ? "Personalization score: 0. Personalization is not active."
+    : `Personalization score: ${scoreLabel}. Show explanation.`;
+  const tone = ranked.score > 0 ? "score__badge--positive" : ranked.score < 0 ? "score__badge--negative" : "";
+
+  const { explicit, phrases, implicitPositive, implicitNegative, recency } = ranked.breakdown;
+  const hasInterestSignal = explicit.length > 0 || phrases.length > 0;
+
+  return (
+    <div
+      className="score"
+      onMouseEnter={() => {
+        cancelClose();
+        setOpen(true);
+      }}
+      onMouseLeave={scheduleClose}
+    >
+      <button
+        type="button"
+        className={`score__badge ${tone}`}
+        aria-expanded={open}
+        aria-controls={popoverId}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((o) => !o)}
+        onFocus={() => {
+          cancelClose();
+          setOpen(true);
+        }}
+        onBlur={scheduleClose}
+      >
+        {scoreLabel}
+      </button>
+
+      {open && (
+        <div id={popoverId} role="dialog" className="score__popover">
+          <div className="score__popover-header">
+            Personalization score: <strong>{scoreLabel}</strong>
+          </div>
+
+          {profileEmpty ? (
+            <p className="score__note">Add interests or interact with articles to personalize the feed.</p>
+          ) : (
+            <>
+              <div className="score__popover-sub">
+                Interest relevance: {formatSigned(ranked.relevanceScore)} · Freshness:{" "}
+                {formatSigned(ranked.recencyScore)}
+              </div>
+
+              {hasInterestSignal ? (
+                <section className="score__section">
+                  <h4 className="score__section-title">Explicit interests</h4>
+                  {explicit.map((e, i) => (
+                    <div className="score__row" key={`ex-${i}`}>
+                      <div className="score__row-label">
+                        {e.topics.length && !(e.topics.length === 1 && e.topics[0] === e.token)
+                          ? `Topic "${e.topics.join('", "')}" → token "${e.token}" · ${e.field}`
+                          : `${e.token} · ${e.field}`}
+                      </div>
+                      <div className={`score__contribution ${e.contribution >= 0 ? "score__contribution--positive" : "score__contribution--negative"}`}>
+                        {formatSigned(e.contribution)}
+                      </div>
+                      <div className="score__row-detail">
+                        {e.baseWeight} base × {e.fieldWeight} {e.field} weight × {e.frequency} frequency ×{" "}
+                        {e.rarity.toFixed(2)} rarity
+                      </div>
+                    </div>
+                  ))}
+                  {phrases.map((p, i) => (
+                    <div className="score__row" key={`ph-${i}`}>
+                      <div className="score__row-label">
+                        “{p.topic}” · exact {p.field} phrase
+                      </div>
+                      <div className="score__contribution score__contribution--positive">
+                        {formatSigned(p.contribution)}
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              ) : (
+                <p className="score__note">No current interests matched this article.</p>
+              )}
+
+              {implicitPositive.length > 0 && (
+                <section className="score__section">
+                  <h4 className="score__section-title">Positive implicit signals</h4>
+                  {implicitPositive.map((e, i) => (
+                    <div className="score__row" key={`ip-${i}`}>
+                      <div className="score__row-label">
+                        {e.token} · {e.field}
+                      </div>
+                      <div className="score__contribution score__contribution--positive">
+                        {formatSigned(e.contribution)}
+                      </div>
+                      <div className="score__row-detail">
+                        weight {formatSigned(e.weight)} × {e.fieldWeight} {e.field} weight × {e.frequency} frequency ×{" "}
+                        {e.rarity.toFixed(2)} rarity
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              {implicitNegative.length > 0 && (
+                <section className="score__section">
+                  <h4 className="score__section-title">Negative implicit signals</h4>
+                  {implicitNegative.map((e, i) => (
+                    <div className="score__row" key={`in-${i}`}>
+                      <div className="score__row-label">
+                        {e.token} · {e.field}
+                      </div>
+                      <div className="score__contribution score__contribution--negative">
+                        {formatSigned(e.contribution)}
+                      </div>
+                      <div className="score__row-detail">
+                        weight {formatSigned(e.weight)} × {e.fieldWeight} {e.field} weight × {e.frequency} frequency ×{" "}
+                        {e.rarity.toFixed(2)} rarity
+                      </div>
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              <section className="score__section">
+                <h4 className="score__section-title">Publication freshness</h4>
+                {recency.hasDate ? (
+                  <>
+                    <div className="score__row-detail">
+                      Published {formatDate(recency.publishedAt)} · Age: {formatAge(recency.ageDays ?? 0)}
+                    </div>
+                    {recency.publishedAt > Date.now() && (
+                      <div className="score__row-detail">Freshness factor clamped to 1 (future-dated article).</div>
+                    )}
+                    <div className="score__row-detail">Freshness factor: {recency.recencyFactor.toFixed(2)}</div>
+                    <div className="score__contribution score__contribution--positive">
+                      {formatSigned(recency.contribution)} of maximum +{RECENCY_MAX_BONUS.toFixed(1)}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="score__row-detail">Publication date unavailable</div>
+                    <div className="score__row-detail">Freshness contribution: 0</div>
+                  </>
+                )}
+              </section>
+
+              {profileDiffers && (
+                <p className="score__note">Recent feedback will affect ranking after the next refresh.</p>
+              )}
+            </>
+          )}
+
+          <section className="score__section">
+            <h4 className="score__section-title">Article keywords</h4>
+            {keywords && keywords.length > 0 ? (
+              <div className="score__keywords">{keywords.join(" · ")}</div>
+            ) : (
+              <p className="score__note">No usable keywords extracted</p>
+            )}
+            <p className="score__note">These keywords are used when you open Full text or choose Not interested.</p>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Card({
-  item,
+  ranked,
+  items,
   summarizer,
   notInterestedMarked,
+  profileEmpty,
+  profileDiffers,
   onOpenFullText,
   onNotInterested,
 }: {
-  item: FeedItem;
+  ranked: RankedItem;
+  items: FeedItem[];
   summarizer: Summarizer;
   notInterestedMarked: boolean;
+  profileEmpty: boolean;
+  profileDiffers: boolean;
   onOpenFullText: (item: FeedItem) => void;
   onNotInterested: (item: FeedItem) => void;
 }) {
+  const item = ranked.item;
   const fullText = useMemo(() => toPlainText(item.content), [item.content]);
   // null = still summarizing; "" = summarizer produced nothing (block hidden).
   const [summary, setSummary] = useState<string | null>(null);
@@ -81,6 +320,13 @@ function Card({
 
   return (
     <li className={notInterestedMarked ? "card card--muted" : "card"}>
+      <ScoreIndicator
+        ranked={ranked}
+        items={items}
+        profileEmpty={profileEmpty}
+        profileDiffers={profileDiffers}
+      />
+
       <div className="card__meta">
         <span className="card__source">{item.sourceTitle}</span>
         {date && (
@@ -175,7 +421,12 @@ export function App() {
       .finally(() => setLoading(false));
   }, []);
 
-  const feed = useMemo(() => personalize(items, snapshot), [items, snapshot]);
+  // Score + breakdown are computed against the ranking snapshot, never the
+  // live profile — otherwise the popover would explain a score that no
+  // longer matches the currently-rendered card order (spec §7).
+  const rankedFeed = useMemo(() => rankFeed(items, snapshot), [items, snapshot]);
+  const profileEmpty = isEmptyProfile(snapshot);
+  const profileDiffers = JSON.stringify(profile) !== JSON.stringify(snapshot);
 
   const atTopicLimit = profile.topics.length >= MAX_TOPICS;
 
@@ -300,12 +551,15 @@ export function App() {
       {error && <p className="app__state app__state--error">{error}</p>}
 
       <ul className="feed">
-        {feed.map((item) => (
+        {rankedFeed.map((ranked) => (
           <Card
-            key={item.id}
-            item={item}
+            key={ranked.item.id}
+            ranked={ranked}
+            items={items}
             summarizer={mockSummarizer}
-            notInterestedMarked={hasSignal(signals, "negative", item.id)}
+            notInterestedMarked={hasSignal(signals, "negative", ranked.item.id)}
+            profileEmpty={profileEmpty}
+            profileDiffers={profileDiffers}
             onOpenFullText={handleOpenFullText}
             onNotInterested={handleNotInterested}
           />

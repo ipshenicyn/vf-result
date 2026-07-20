@@ -1,5 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { personalize, EMPTY_INTERESTS } from "./personalize";
+import {
+  personalize,
+  rankFeed,
+  EMPTY_INTERESTS,
+  TITLE_MATCH_WEIGHT,
+  BODY_MATCH_WEIGHT,
+  PHRASE_TITLE_BONUS,
+  PHRASE_BODY_BONUS,
+  RECENCY_MAX_BONUS,
+  RECENCY_DECAY_DAYS,
+} from "./personalize";
 import type { UserInterests } from "./personalize";
 import type { FeedItem } from "./types";
 
@@ -218,5 +228,200 @@ describe("personalize", () => {
     // the full recency bonus (f = 1), unparsed gets none (f = 0).
     expect(result[0]).toBe(future);
     expect(result[1]).toBe(unparsed);
+  });
+});
+
+describe("rankFeed breakdown", () => {
+  function sumBreakdown(r: ReturnType<typeof rankFeed>[number]): number {
+    const { explicit, phrases, implicitPositive, implicitNegative, recency } = r.breakdown;
+    const parts = [...explicit, ...phrases, ...implicitPositive, ...implicitNegative].map(
+      (c) => c.contribution
+    );
+    return parts.reduce((sum, c) => sum + c, 0) + recency.contribution;
+  }
+
+  it("higher-scored article ranks above a lower-scored one", () => {
+    const strong = makeItem({ title: "rust rust rust" });
+    const weak = makeItem({ title: "rust" });
+    const items = [weak, strong];
+
+    const ranked = rankFeed(items, interests({ topics: ["rust"] }), NOW);
+
+    expect(ranked[0].score).toBeGreaterThan(ranked[1].score);
+    expect(ranked[0].item).toBe(strong);
+  });
+
+  it("breakdown contributions sum to the final score", () => {
+    const item = makeItem({
+      title: "Rust and webassembly programming",
+      content: "rust webassembly cors cors cors",
+      publishedAt: NOW - 2 * MS_PER_DAY,
+    });
+    const other = makeItem({ title: "unrelated", content: "nothing here" });
+
+    const [ranked] = rankFeed(
+      [item, other],
+      interests({
+        topics: ["rust programming"],
+        implicitWeights: { webassembly: 7, cors: -3 },
+      }),
+      NOW
+    );
+
+    expect(sumBreakdown(ranked)).toBeCloseTo(ranked.score, 6);
+    expect(ranked.relevanceScore + ranked.recencyScore).toBeCloseTo(ranked.score, 6);
+  });
+
+  it("explicit title match records TITLE_MATCH_WEIGHT, frequency and a positive contribution", () => {
+    const item = makeItem({ title: "rust news", content: "" });
+    const [ranked] = rankFeed([item], interests({ topics: ["rust"] }), NOW);
+
+    const hit = ranked.breakdown.explicit.find((e) => e.field === "title" && e.token === "rust");
+    expect(hit).toBeDefined();
+    expect(hit!.fieldWeight).toBe(TITLE_MATCH_WEIGHT);
+    expect(hit!.frequency).toBe(1);
+    expect(hit!.contribution).toBeGreaterThan(0);
+  });
+
+  it("explicit body match records BODY_MATCH_WEIGHT", () => {
+    const item = makeItem({ title: "announcement", content: "rust rust" });
+    const [ranked] = rankFeed([item], interests({ topics: ["rust"] }), NOW);
+
+    const hit = ranked.breakdown.explicit.find((e) => e.field === "body" && e.token === "rust");
+    expect(hit).toBeDefined();
+    expect(hit!.fieldWeight).toBe(BODY_MATCH_WEIGHT);
+  });
+
+  it("a title contribution outweighs an equivalent body contribution", () => {
+    const item = makeItem({ title: "rust", content: "rust" });
+    const [ranked] = rankFeed([item], interests({ topics: ["rust"] }), NOW);
+
+    const title = ranked.breakdown.explicit.find((e) => e.field === "title")!;
+    const body = ranked.breakdown.explicit.find((e) => e.field === "body")!;
+    expect(title.contribution).toBeGreaterThan(body.contribution);
+  });
+
+  it("multi-word topic produces a separate phrase bonus entry", () => {
+    const item = makeItem({ title: "Rust programming basics" });
+    const [ranked] = rankFeed([item], interests({ topics: ["rust programming"] }), NOW);
+
+    const bonus = ranked.breakdown.phrases.find((p) => p.field === "title");
+    expect(bonus).toBeDefined();
+    expect(bonus!.bonus).toBe(PHRASE_TITLE_BONUS);
+    expect(bonus!.contribution).toBe(PHRASE_TITLE_BONUS);
+
+    const bodyItem = makeItem({ title: "misc", content: "rust programming details" });
+    const [rankedBody] = rankFeed([bodyItem], interests({ topics: ["rust programming"] }), NOW);
+    const bodyBonus = rankedBody.breakdown.phrases.find((p) => p.field === "body");
+    expect(bodyBonus!.bonus).toBe(PHRASE_BODY_BONUS);
+  });
+
+  it("positive implicit weight yields a positive breakdown entry", () => {
+    const item = makeItem({ title: "webassembly news" });
+    const [ranked] = rankFeed([item], interests({ implicitWeights: { webassembly: 7 } }), NOW);
+
+    expect(ranked.breakdown.implicitPositive).toHaveLength(1);
+    expect(ranked.breakdown.implicitPositive[0].weight).toBe(7);
+    expect(ranked.breakdown.implicitNegative).toHaveLength(0);
+  });
+
+  it("negative implicit weight yields a negative breakdown entry and can drive score negative", () => {
+    const item = makeItem({ title: "cors cors cors", content: "cors cors" });
+    const [ranked] = rankFeed([item], interests({ implicitWeights: { cors: -10 } }), NOW);
+
+    expect(ranked.breakdown.implicitNegative.length).toBeGreaterThan(0);
+    expect(ranked.breakdown.implicitNegative[0].contribution).toBeLessThan(0);
+    expect(ranked.score).toBeLessThan(0);
+  });
+
+  it("an implicit key absent from the article is not included in its breakdown", () => {
+    const item = makeItem({ title: "rust news", content: "rust" });
+    const [ranked] = rankFeed(
+      [item],
+      interests({ implicitWeights: { rust: 5, webassembly: 5, cors: -5 } }),
+      NOW
+    );
+
+    const tokens = [...ranked.breakdown.implicitPositive, ...ranked.breakdown.implicitNegative].map(
+      (e) => e.token
+    );
+    expect(tokens).not.toContain("webassembly");
+    expect(tokens).not.toContain("cors");
+  });
+
+  it("frequency in the breakdown is capped at MAX_TOKEN_FREQ", () => {
+    const item = makeItem({ title: "a", content: "rust rust rust rust rust" });
+    const [ranked] = rankFeed([item], interests({ implicitWeights: { rust: 4 } }), NOW);
+
+    const hit = ranked.breakdown.implicitPositive.find((e) => e.field === "body")!;
+    expect(hit.frequency).toBe(3);
+  });
+
+  describe("recency breakdown", () => {
+    const profile = interests({ implicitWeights: { nomatch: 5 } });
+
+    it("today's article gets the full recency bonus", () => {
+      const item = makeItem({ publishedAt: NOW });
+      const [ranked] = rankFeed([item], profile, NOW);
+
+      expect(ranked.breakdown.recency.hasDate).toBe(true);
+      expect(ranked.breakdown.recency.recencyFactor).toBeCloseTo(1, 6);
+      expect(ranked.breakdown.recency.contribution).toBeCloseTo(RECENCY_MAX_BONUS, 6);
+    });
+
+    it("an article past the decay horizon gets zero recency contribution", () => {
+      const item = makeItem({ publishedAt: NOW - (RECENCY_DECAY_DAYS + 5) * MS_PER_DAY });
+      const [ranked] = rankFeed([item], profile, NOW);
+
+      expect(ranked.breakdown.recency.recencyFactor).toBe(0);
+      expect(ranked.breakdown.recency.contribution).toBe(0);
+    });
+
+    it("an article with no parseable date has no recency contribution", () => {
+      const item = makeItem({ publishedAt: 0 });
+      const [ranked] = rankFeed([item], profile, NOW);
+
+      expect(ranked.breakdown.recency.hasDate).toBe(false);
+      expect(ranked.breakdown.recency.ageDays).toBeNull();
+      expect(ranked.breakdown.recency.contribution).toBe(0);
+    });
+
+    it("a future-dated article clamps its recency factor to 1", () => {
+      const item = makeItem({ publishedAt: NOW + 5 * MS_PER_DAY });
+      const [ranked] = rankFeed([item], profile, NOW);
+
+      expect(ranked.breakdown.recency.recencyFactor).toBe(1);
+      expect(ranked.breakdown.recency.contribution).toBeCloseTo(RECENCY_MAX_BONUS, 6);
+    });
+  });
+
+  it("empty profile: every score is 0, recency not applied, original order kept", () => {
+    const stale = makeItem({ title: "old news", publishedAt: NOW - 100 * MS_PER_DAY });
+    const fresh = makeItem({ title: "brand new", publishedAt: NOW });
+    const items = [stale, fresh];
+
+    const ranked = rankFeed(items, EMPTY_INTERESTS, NOW);
+
+    expect(ranked.map((r) => r.item)).toEqual(items);
+    for (const r of ranked) {
+      expect(r.score).toBe(0);
+      expect(r.breakdown.explicit).toEqual([]);
+      expect(r.breakdown.phrases).toEqual([]);
+      expect(r.breakdown.implicitPositive).toEqual([]);
+      expect(r.breakdown.implicitNegative).toEqual([]);
+      expect(r.breakdown.recency.contribution).toBe(0);
+    }
+  });
+
+  it("personalize() stays a thin wrapper: same order as rankFeed", () => {
+    const a = makeItem({ title: "rust rust" });
+    const b = makeItem({ title: "rust" });
+    const items = [b, a];
+    const profile = interests({ topics: ["rust"] });
+
+    const viaPersonalize = personalize(items, profile, NOW);
+    const viaRankFeed = rankFeed(items, profile, NOW).map((r) => r.item);
+
+    expect(viaPersonalize).toEqual(viaRankFeed);
   });
 });
