@@ -34,6 +34,17 @@ function toPlainText(html: string): string {
   return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 }
 
+// Human-readable publication date; empty string when the feed had no
+// parseable date (publishedAt === 0).
+function formatDate(publishedAt: number): string {
+  if (!publishedAt) return "";
+  return new Date(publishedAt).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 function Card({
   item,
   summarizer,
@@ -48,7 +59,8 @@ function Card({
   onNotInterested: (item: FeedItem) => void;
 }) {
   const fullText = useMemo(() => toPlainText(item.content), [item.content]);
-  const [summary, setSummary] = useState<string>("…");
+  // null = still summarizing; "" = summarizer produced nothing (block hidden).
+  const [summary, setSummary] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -64,26 +76,52 @@ function Card({
     if (e.currentTarget.open) onOpenFullText(item);
   }
 
+  const date = formatDate(item.publishedAt);
+  const title = item.title.trim() || "(untitled)";
+
   return (
     <li className={notInterestedMarked ? "card card--muted" : "card"}>
-      <a className="card__title" href={item.link} target="_blank" rel="noreferrer">
-        {item.title}
-      </a>
-      <div className="card__meta">{item.sourceTitle}</div>
-
-      <div className="card__summary">
-        <span className="card__summary-label">Summary</span>
-        {summary}
+      <div className="card__meta">
+        <span className="card__source">{item.sourceTitle}</span>
+        {date && (
+          <time className="card__date" dateTime={new Date(item.publishedAt).toISOString()}>
+            {date}
+          </time>
+        )}
       </div>
+
+      {item.link ? (
+        <a className="card__title" href={item.link} target="_blank" rel="noreferrer">
+          {title}
+        </a>
+      ) : (
+        <span className="card__title">{title}</span>
+      )}
+
+      {summary !== "" && (
+        <div className="card__summary">
+          <span className="card__summary-label">Summary</span>
+          {summary ?? <span className="card__summary-pending">Summarizing…</span>}
+        </div>
+      )}
 
       {/* The "Not interested" button is a sibling of <details>, not nested
           inside <summary>, so clicking it can never trigger the details
           toggle. */}
       <div className="card__full-row">
-        <details className="card__full" onToggle={handleToggle}>
-          <summary>Full text</summary>
-          <p>{fullText}</p>
-        </details>
+        {fullText ? (
+          <details className="card__full" onToggle={handleToggle}>
+            <summary>Full text</summary>
+            <p>{fullText}</p>
+          </details>
+        ) : (
+          <span className="card__full card__full--empty">No full text in this feed</span>
+        )}
+        {item.link && (
+          <a className="card__original" href={item.link} target="_blank" rel="noreferrer">
+            Read original ↗
+          </a>
+        )}
         <button
           type="button"
           className="card__not-interested"
