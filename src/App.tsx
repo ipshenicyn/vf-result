@@ -154,6 +154,7 @@ export function App() {
   const [signals, setSignals] = useState<ProcessedSignals>(() => loadSignals());
 
   const [topicInput, setTopicInput] = useState("");
+  const [isAddingInterest, setIsAddingInterest] = useState(false);
 
   // Keeps the latest live profile available to the (once-only) fetch effect
   // without making it re-run on every profile change.
@@ -185,6 +186,7 @@ export function App() {
     setProfile(next);
     setSnapshot(next); // explicit event: recompute immediately
     setTopicInput("");
+    setIsAddingInterest(false);
   }
 
   function handleRemoveTopic(topic: string) {
@@ -235,47 +237,63 @@ export function App() {
       </header>
 
       <section className="interests">
-        <label htmlFor="interest-input" className="interests__label">
-          My interests
-        </label>
+        <span className="interests__label">
+          Interests{profile.topics.length ? ` (${profile.topics.length})` : ""}
+        </span>
 
-        <div className="interests__input-row">
-          <input
-            id="interest-input"
-            type="text"
-            className="interests__input"
-            placeholder={atTopicLimit ? "Limit of 20 interests reached" : "Add an interest and press Enter…"}
-            value={topicInput}
-            disabled={atTopicLimit}
-            onChange={(e) => setTopicInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleAddTopic();
-              }
-            }}
-          />
+        <div className="interests__tags">
+          {profile.topics.map((topic) => (
+            <span key={topic} className="interests__tag">
+              {topic}
+              <button
+                type="button"
+                className="interests__tag-remove"
+                aria-label={`Remove interest: ${topic}`}
+                onClick={() => handleRemoveTopic(topic)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+
+          {!profile.topics.length && !isAddingInterest && (
+            <span className="interests__value">none yet — cold start</span>
+          )}
+
+          {!atTopicLimit && !isAddingInterest && (
+            <button
+              type="button"
+              className="interests__add"
+              onClick={() => setIsAddingInterest(true)}
+            >
+              + Add
+            </button>
+          )}
+
+          {isAddingInterest && (
+            <input
+              type="text"
+              className="interests__input"
+              autoFocus
+              placeholder="Add an interest…"
+              value={topicInput}
+              onChange={(e) => setTopicInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddTopic();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setTopicInput("");
+                  setIsAddingInterest(false);
+                }
+              }}
+              onBlur={() => {
+                if (!topicInput.trim()) setIsAddingInterest(false);
+              }}
+            />
+          )}
         </div>
-
-        {profile.topics.length ? (
-          <ul className="interests__tags">
-            {profile.topics.map((topic) => (
-              <li key={topic} className="interests__tag">
-                <span>{topic}</span>
-                <button
-                  type="button"
-                  className="interests__tag-remove"
-                  aria-label={`Remove interest: ${topic}`}
-                  onClick={() => handleRemoveTopic(topic)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <span className="interests__value">(none yet — cold start)</span>
-        )}
       </section>
 
       {loading && <p className="app__state">Loading feeds…</p>}

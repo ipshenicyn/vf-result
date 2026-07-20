@@ -94,78 +94,43 @@ input:focus-visible {
 /* ---------- Interests ---------- */
 
 .interests {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-  margin-bottom: 20px;
-  font-size: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
 }
 
 .interests__label {
-  display: block;
   font-weight: 600;
-  margin-bottom: 8px;
-  color: var(--accent-text);
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .interests__value {
-  color: var(--text-secondary);
-}
-
-.interests__input-row {
-  margin-bottom: 10px;
-}
-
-.interests__input {
-  width: 100%;
-  font: inherit;
-  font-size: 14px;
-  padding: 8px 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  transition: border-color 0.15s ease;
-}
-
-.interests__input::placeholder {
   color: var(--text-faint);
-}
-
-.interests__input:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.interests__input:disabled {
-  background: var(--surface-alt);
-  color: var(--text-faint);
-  cursor: not-allowed;
-}
-
-.interests__input:focus {
-  outline: var(--focus-ring);
-  outline-offset: 1px;
 }
 
 .interests__tags {
-  list-style: none;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 0;
-  margin: 0;
 }
 
 .interests__tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  height: 32px;
   background: var(--surface);
   color: var(--accent-text);
   border: 1px solid var(--accent-border);
   border-radius: 999px;
-  padding: 4px 6px 4px 12px;
+  padding: 0 6px 0 12px;
   font-size: 13px;
   font-weight: 500;
 }
@@ -189,6 +154,54 @@ input:focus-visible {
 .interests__tag-remove:hover,
 .interests__tag-remove:focus-visible {
   background: var(--accent-border);
+}
+
+.interests__add {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-text);
+  background: transparent;
+  border: 1px dashed var(--accent-border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.interests__add:hover,
+.interests__add:focus-visible {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.interests__input {
+  height: 32px;
+  min-width: 180px;
+  font: inherit;
+  font-size: 13px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 0.15s ease;
+}
+
+.interests__input::placeholder {
+  color: var(--text-faint);
+}
+
+.interests__input:hover {
+  border-color: var(--accent);
+}
+
+.interests__input:focus {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
 }
 
 /* ---------- Feed states ---------- */
@@ -349,7 +362,6 @@ a.card__title:hover {
 .card__full p {
   margin: 10px 0 0;
   line-height: 1.6;
-  max-width: 62ch;
   overflow-wrap: break-word;
 }
 
